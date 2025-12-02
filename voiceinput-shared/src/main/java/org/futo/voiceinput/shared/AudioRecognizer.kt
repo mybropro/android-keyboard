@@ -49,6 +49,10 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+private const val WHISPER_SAMPLE_RATE = 16000
+private const val CHUNK_SIZE_SECONDS = 30
+private const val CHUNK_SIZE_SAMPLES = WHISPER_SAMPLE_RATE * CHUNK_SIZE_SECONDS
+
 private fun getRecordingDeviceKind(type: Int): String {
     return when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "BUILTIN"
@@ -111,6 +115,11 @@ class AudioRecognizer(
     private var recorderJob: Job? = null
     private var modelJob: Job? = null
     private var loadModelJob: Job? = null
+
+    // Preemptive transcription tracking
+    private var transcribedSamples: Int = 0
+    private val accumulatedResults = mutableListOf<String>()
+    private var chunkTranscriptionJob: Job? = null
 
     private var focusRequest: AudioFocusRequest? = null
 
@@ -223,9 +232,14 @@ class AudioRecognizer(
         recorder = null
 
         modelJob?.cancel()
+        chunkTranscriptionJob?.cancel()
         isRecording = false
 
         modelRunner.cancelAll()
+
+        // Reset preemptive transcription state
+        transcribedSamples = 0
+        accumulatedResults.clear()
 
         unfocusAudio()
 
@@ -416,6 +430,22 @@ class AudioRecognizer(
                 listener.updateMagnitude(magnitude, state)
             }
 
+            // Check if we should transcribe a chunk
+            val currentPosition = floatSamples.position()
+            val untranscribedSamples = currentPosition - transcribedSamples
+            if (untranscribedSamples >= CHUNK_SIZE_SAMPLES) {
+                // Don't start a new chunk transcription if one is already running
+                if (chunkTranscriptionJob?.isActive != true) {
+                    val chunkStart = transcribedSamples
+                    val chunkEnd = chunkStart + CHUNK_SIZE_SAMPLES
+                    chunkTranscriptionJob = lifecycleScope.launch {
+                        withContext(Dispatchers.Default) {
+                            transcribeChunk(chunkStart, chunkEnd)
+                        }
+                    }
+                }
+            }
+
             // Skip ahead as much as possible, in case we are behind (taking more than
             // 100ms to process 100ms)
             while (true) {
@@ -540,6 +570,54 @@ class AudioRecognizer(
         }
     }
 
+    private val chunkRunnerCallback: ModelInferenceCallback = object : ModelInferenceCallback {
+        override fun updateStatus(state: InferenceState) {
+            // Don't update UI status for background chunk processing
+        }
+
+        override fun languageDetected(language: Language) {
+            listener.languageDetected(language)
+        }
+
+        override fun partialResult(string: String) {
+            // Don't show partial results during background chunk transcription
+        }
+    }
+
+    private suspend fun transcribeChunk(startSample: Int, endSample: Int) {
+        loadModelJob?.let {
+            if (it.isActive) {
+                it.join()
+            }
+        }
+
+        val floatArray = floatSamples.array().sliceArray(startSample until endSample)
+
+        yield()
+        val outputText = try {
+            modelRunner.run(
+                floatArray,
+                settings.modelRunConfiguration,
+                settings.decodingConfiguration,
+                chunkRunnerCallback
+            ).trim()
+        } catch(e: InferenceCancelledException) {
+            yield()
+            return
+        }
+
+        val text = when {
+            isBlankResult(outputText) -> ""
+            else -> outputText
+        }
+
+        if (text.isNotEmpty()) {
+            accumulatedResults.add(text)
+        }
+
+        transcribedSamples = endSample
+    }
+
     private suspend fun runModel() {
         loadModelJob?.let {
             if (it.isActive) {
@@ -548,24 +626,47 @@ class AudioRecognizer(
             }
         }
 
-        val floatArray = floatSamples.array().sliceArray(0 until floatSamples.position())
+        // Wait for any in-progress chunk transcription to complete
+        chunkTranscriptionJob?.let {
+            if (it.isActive) {
+                println("Waiting for chunk transcription to complete...")
+                it.join()
+            }
+        }
 
-        yield()
-        val outputText = try {
-             modelRunner.run(
-                floatArray,
-                settings.modelRunConfiguration,
-                settings.decodingConfiguration,
-                runnerCallback
-            ).trim()
-        }catch(e: InferenceCancelledException) {
+        val currentPosition = floatSamples.position()
+
+        // Transcribe only the remaining untranscribed audio
+        val remainingText = if (transcribedSamples < currentPosition) {
+            val floatArray = floatSamples.array().sliceArray(transcribedSamples until currentPosition)
+
             yield()
-            return
+            try {
+                modelRunner.run(
+                    floatArray,
+                    settings.modelRunConfiguration,
+                    settings.decodingConfiguration,
+                    runnerCallback
+                ).trim()
+            } catch(e: InferenceCancelledException) {
+                yield()
+                return
+            }
+        } else {
+            ""
+        }
+
+        // Combine accumulated results with the final chunk
+        val finalText = buildString {
+            accumulatedResults.forEach { append(it) }
+            if (remainingText.isNotEmpty() && !isBlankResult(remainingText)) {
+                append(remainingText)
+            }
         }
 
         val text = when {
-            isBlankResult(outputText) -> ""
-            else -> outputText
+            isBlankResult(finalText) -> ""
+            else -> finalText
         }
 
         yield()
