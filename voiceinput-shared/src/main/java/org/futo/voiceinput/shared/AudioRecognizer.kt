@@ -53,6 +53,10 @@ private const val WHISPER_SAMPLE_RATE = 16000
 private const val CHUNK_SIZE_SECONDS = 30
 private const val CHUNK_SIZE_SAMPLES = WHISPER_SAMPLE_RATE * CHUNK_SIZE_SECONDS
 
+// How much of the already-transcribed text to feed back as an initial prompt for the next
+// chunk, so the model has context across the arbitrary 30s sample boundary.
+private const val CONTEXT_PROMPT_MAX_CHARS = 200
+
 private fun getRecordingDeviceKind(type: Int): String {
     return when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "BUILTIN"
@@ -593,13 +597,18 @@ class AudioRecognizer(
 
         val floatArray = floatSamples.array().sliceArray(startSample until endSample)
 
+        // Feed the tail of the text committed so far as context so the model can recover
+        // words that were cut in half at the 30s boundary.
+        val precedingContext = contextTail()
+
         yield()
         val outputText = try {
             modelRunner.run(
                 floatArray,
                 settings.modelRunConfiguration,
                 settings.decodingConfiguration,
-                chunkRunnerCallback
+                chunkRunnerCallback,
+                precedingContext = precedingContext
             ).trim()
         } catch(e: InferenceCancelledException) {
             yield()
@@ -616,6 +625,21 @@ class AudioRecognizer(
         }
 
         transcribedSamples = endSample
+    }
+
+    // Joins all chunk texts committed so far with single spaces, collapsing any accidental
+    // double spaces. Used both for the final result and to derive the context prompt.
+    private fun joinAccumulated(): String =
+        accumulatedResults.joinToString(separator = " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    // The last CONTEXT_PROMPT_MAX_CHARS characters of the text committed so far, used as an
+    // initial prompt to give the next chunk continuity across the hard 30s cut.
+    private fun contextTail(): String? {
+        val joined = joinAccumulated()
+        if (joined.isEmpty()) return null
+        return joined.takeLast(CONTEXT_PROMPT_MAX_CHARS)
     }
 
     private suspend fun runModel() {
@@ -640,13 +664,17 @@ class AudioRecognizer(
         val remainingText = if (transcribedSamples < currentPosition) {
             val floatArray = floatSamples.array().sliceArray(transcribedSamples until currentPosition)
 
+            // Give the tail the same cross-seam context as background chunks.
+            val precedingContext = contextTail()
+
             yield()
             try {
                 modelRunner.run(
                     floatArray,
                     settings.modelRunConfiguration,
                     settings.decodingConfiguration,
-                    runnerCallback
+                    runnerCallback,
+                    precedingContext = precedingContext
                 ).trim()
             } catch(e: InferenceCancelledException) {
                 yield()
@@ -656,13 +684,20 @@ class AudioRecognizer(
             ""
         }
 
-        // Combine accumulated results with the final chunk
+        // Combine accumulated chunks with the final tail. Join with a single space so the
+        // last word of one chunk doesn't glue to the first word of the next (e.g.
+        // "...the end" + "of the..." would otherwise become "...the endof the..."), then
+        // collapse any double spaces and trim. Empty entries are skipped.
         val finalText = buildString {
-            accumulatedResults.forEach { append(it) }
+            val accumulated = joinAccumulated()
+            if (accumulated.isNotEmpty()) {
+                append(accumulated)
+            }
             if (remainingText.isNotEmpty() && !isBlankResult(remainingText)) {
+                if (isNotEmpty()) append(" ")
                 append(remainingText)
             }
-        }
+        }.replace(Regex("\\s+"), " ").trim()
 
         val text = when {
             isBlankResult(finalText) -> ""

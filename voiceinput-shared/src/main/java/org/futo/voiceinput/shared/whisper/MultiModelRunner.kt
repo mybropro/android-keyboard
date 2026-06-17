@@ -52,7 +52,12 @@ class MultiModelRunner(
         samples: FloatArray,
         runConfiguration: MultiModelRunConfiguration,
         decodingConfiguration: DecodingConfiguration,
-        callback: ModelInferenceCallback
+        callback: ModelInferenceCallback,
+        // Optional text transcribed so far. When transcribing a chunk that was cut at an
+        // arbitrary 30s sample boundary, passing the tail of the preceding text as an
+        // initial prompt gives the model context across the seam, reducing boundary word
+        // errors. Defaults to null so existing callers compile unchanged.
+        precedingContext: String? = null
     ): String = coroutineScope {
         callback.updateStatus(InferenceState.LoadingModel)
         val primaryModel = modelManager.obtainModel(runConfiguration.primaryModel)
@@ -66,11 +71,18 @@ class MultiModelRunner(
             ""
         }
 
+        // Combine the glossary prompt with the preceding-context prompt (if any). The
+        // preceding context is placed last so it sits closest to the new audio, which is
+        // where whisper benefits most from continuity.
+        val prompt = listOf(glossary, precedingContext?.trim() ?: "")
+            .filter { it.isNotEmpty() }
+            .joinToString(separator = " ")
+
         val result = try {
             callback.updateStatus(InferenceState.Encoding)
             primaryModel.infer(
                 samples = samples,
-                prompt = glossary,
+                prompt = prompt,
                 languages = allowedLanguages,
                 bailLanguages = bailLanguages,
                 decodingMode = DecodingMode.BeamSearch5,
@@ -88,7 +100,7 @@ class MultiModelRunner(
 
             specificModel.infer(
                 samples = samples,
-                prompt = glossary,
+                prompt = prompt,
                 languages = arrayOf(e.language),
                 bailLanguages = arrayOf(),
                 decodingMode = DecodingMode.BeamSearch5,
