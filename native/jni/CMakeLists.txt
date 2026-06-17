@@ -9,6 +9,22 @@ option(EXT_BUILD_ASAN   "External build with ASAN" OFF)
 option(FLAG_DBG         "Enable debug build" OFF)
 option(FLAG_DO_PROFILE  "Enable profiling build" OFF)
 
+# Compile the ggml quantized matmul kernels (ggml-quants.c) with ARMv8.2-A
+# dotprod (SDOT/UDOT). Those kernels already contain vdotq_s32 paths guarded by
+# __ARM_FEATURE_DOTPROD; this flag is what makes that macro defined so the
+# faster int8 dot-product code is actually compiled in, speeding up whisper
+# transcription on capable cores.
+#
+# DANGER: this vendored ggml fork has NO runtime CPU feature detection. There is
+# no getauxval/HWCAP probing anywhere in native/, and every ggml_cpu_has_* is a
+# compile-time constant, so the kernel variant is chosen purely by preprocessor.
+# Enabling this therefore emits dotprod instructions unconditionally, which will
+# SIGILL on the ARMv8.0 devices we still ship to. Leave OFF for shipping builds.
+# It exists so a maintainer can produce a benchmark build targeting ARMv8.2+
+# hardware only. Shipping it on-by-default requires real runtime dispatch or a
+# raised minimum architecture first.
+option(GGML_ARM_DOTPROD "Compile ggml-quants.c with ARMv8.2-A dotprod (arm64 only; UNSAFE by default: no runtime guard, SIGILLs on ARMv8.0)" OFF)
+
 
 # ------------------------------------------------------------------
 # Global build settings
@@ -49,6 +65,21 @@ endif()
 # Enable NEON unconditionally (same as LOCAL_ARM_NEON := true)
 if(${ANDROID_ABI} MATCHES "armeabi-v7a")
     add_compile_options(-mfpu=neon)
+endif()
+
+# Optionally compile only the ggml quant kernels with ARMv8.2-A dotprod on
+# arm64. Scoped to ggml-quants.c (the sole translation unit containing the
+# vdotq_s32 paths) via set_source_files_properties so the rest of the target
+# stays at the project baseline arch. OFF by default -- see GGML_ARM_DOTPROD
+# above for why this must not ship on-by-default without runtime dispatch.
+if(GGML_ARM_DOTPROD AND ${ANDROID_ABI} MATCHES "arm64-v8a")
+    message(WARNING
+        "GGML_ARM_DOTPROD is ON: ggml-quants.c will be built with "
+        "-march=armv8.2-a+dotprod. This has NO runtime guard and will crash "
+        "(SIGILL) on ARMv8.0 devices. Use for benchmark builds only.")
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ggml/ggml-quants.c
+        PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod")
 endif()
 
 # ------------------------------------------------------------------
