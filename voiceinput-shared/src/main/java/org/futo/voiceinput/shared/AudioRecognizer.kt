@@ -92,6 +92,17 @@ data class AudioRecognizerSettings(
 
 class ModelDoesNotExistException(val models: List<ModelLoader>) : Throwable()
 
+// Trailing silence required before VAD auto-stops a dictation.
+// The VAD runs on 480-sample frames @16kHz, so each frame is 30ms.
+// 27 frames * 30ms ≈ 810ms. This balances fast finalization against
+// clipping the user's trailing words: endpointing research shows WER
+// saturates near oracle by ~600ms of trailing silence, while going
+// below ~200ms starts clipping words. ~800ms is a conservative pick
+// that is well clear of the clipping threshold yet far snappier than
+// the previous ~2.0s (66 frames). May need on-device tuning depending
+// on mic and ambient noise.
+private const val SILENCE_FRAMES_TO_AUTO_STOP = 27  // 27 * 30ms ≈ 810ms
+
 class AudioRecognizer(
     private val context: Context,
     private val lifecycleScope: LifecycleCoroutineScope,
@@ -335,7 +346,7 @@ class AudioRecognizer(
 
             var isRunningOutOfSpace = (floatSamples.remaining() < nRead.coerceAtLeast(1600)) && !expandSpaceIfAllowed()
 
-            val hasNotTalkedRecently = hasTalked && (numConsecutiveNonSpeech > 66) && useVAD
+            val hasNotTalkedRecently = hasTalked && (numConsecutiveNonSpeech > SILENCE_FRAMES_TO_AUTO_STOP) && useVAD
             if (isRunningOutOfSpace || hasNotTalkedRecently) {
                 yield()
                 withContext(Dispatchers.Main) {
