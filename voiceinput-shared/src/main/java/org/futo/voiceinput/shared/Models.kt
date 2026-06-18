@@ -3,7 +3,36 @@ package org.futo.voiceinput.shared
 import org.futo.voiceinput.shared.types.ModelBuiltInAsset
 import org.futo.voiceinput.shared.types.ModelDownloadable
 import org.futo.voiceinput.shared.types.ModelLoader
+import org.futo.voiceinput.shared.types.ModelMoonshineDownloadable
+import org.futo.voiceinput.shared.types.MoonshineFile
 
+// Moonshine (sherpa-onnx) is an OPT-IN alternative English voice model: ~2x faster than
+// whisper-tiny on device with equal-or-better accuracy, but uses a different engine (sherpa-onnx
+// instead of whisper.cpp). It is NOT the default — whisper tiny-en stays the default. The user
+// enables it via the USE_MOONSHINE_ENGLISH setting; ResourceHelper.tryFindingVoiceInputModelForLocale
+// then returns this loader for English, and the backend swaps automatically
+// (ModelLoader.loadRecognizer returns a MoonshineRecognizer). Downloaded on first use.
+private const val MOONSHINE_BASE_URL =
+    "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/main"
+
+val MOONSHINE_ENGLISH_MODEL: ModelLoader = ModelMoonshineDownloadable(
+    name = R.string.moonshine_en_name,
+    dirName = "moonshine-tiny-en-int8",
+    files = listOf(
+        MoonshineFile("preprocess.onnx", "$MOONSHINE_BASE_URL/preprocess.onnx",
+            "f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e"),
+        MoonshineFile("encode.int8.onnx", "$MOONSHINE_BASE_URL/encode.int8.onnx",
+            "8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb"),
+        MoonshineFile("uncached_decode.int8.onnx", "$MOONSHINE_BASE_URL/uncached_decode.int8.onnx",
+            "216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41"),
+        MoonshineFile("cached_decode.int8.onnx", "$MOONSHINE_BASE_URL/cached_decode.int8.onnx",
+            "2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6"),
+        MoonshineFile("tokens.txt", "$MOONSHINE_BASE_URL/tokens.txt",
+            "1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea"),
+    )
+)
+
+// Default English model is unchanged: the built-in whisper tiny-en (whisper.cpp).
 val BUILTIN_ENGLISH_MODEL: ModelLoader = ModelBuiltInAsset(
     name = R.string.tiny_en_name,
     ggmlFile = "tiny_en_acft_q8_0.bin.not.tflite"

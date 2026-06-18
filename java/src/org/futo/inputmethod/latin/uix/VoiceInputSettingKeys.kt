@@ -49,6 +49,13 @@ val USE_VAD_AUTOSTOP = SettingsKey(
     default = true
 )
 
+// Opt-in: use the Moonshine (sherpa-onnx) engine for English voice input instead of whisper.
+// Off by default; whisper stays the default English engine.
+val USE_MOONSHINE_ENGLISH = SettingsKey(
+    key = booleanPreferencesKey("use_moonshine_english"),
+    default = false
+)
+
 val ENGLISH_MODEL_INDEX = SettingsKey(
     key = intPreferencesKey("english_model_index"),
     default = 0

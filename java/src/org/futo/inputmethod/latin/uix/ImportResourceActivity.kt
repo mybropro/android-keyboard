@@ -65,6 +65,7 @@ import org.futo.inputmethod.latin.utils.SubtypeLocaleUtils
 import org.futo.inputmethod.latin.xlm.ModelPaths
 import org.futo.inputmethod.updates.openURI
 import org.futo.voiceinput.shared.BUILTIN_ENGLISH_MODEL
+import org.futo.voiceinput.shared.MOONSHINE_ENGLISH_MODEL
 import org.futo.voiceinput.shared.types.ModelFileFile
 import org.futo.voiceinput.shared.types.ModelLoader
 import java.io.BufferedReader
@@ -559,7 +560,14 @@ object ResourceHelper {
 
     fun tryFindingVoiceInputModelForLocale(context: Context, locale: Locale): ModelLoader? {
         val file = runBlocking { findFileForKind(context, locale, FileKind.VoiceInput) }
-            ?: return BuiltInVoiceInputFallbacks[locale.language]
+            ?: run {
+                // Opt-in: use the Moonshine engine for English when enabled and the user hasn't
+                // imported a specific model. Default stays the built-in whisper fallback.
+                if (locale.language == "en" && context.getSettingBlocking(USE_MOONSHINE_ENGLISH)) {
+                    return MOONSHINE_ENGLISH_MODEL
+                }
+                return BuiltInVoiceInputFallbacks[locale.language]
+            }
 
         return ModelFileFile(R.string.settings_external_model_name, file)
     }

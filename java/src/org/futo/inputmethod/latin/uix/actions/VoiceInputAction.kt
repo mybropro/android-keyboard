@@ -162,10 +162,26 @@ private class VoiceInputActionWindow(
 
     private var recognizerView: MutableState<RecognizerView?> = mutableStateOf(null)
     private var modelException: MutableState<ModelDoesNotExistException?> = mutableStateOf(null)
+    private val downloadProgress: MutableState<Float?> = mutableStateOf(null)
+    private val downloadFailed: MutableState<Boolean> = mutableStateOf(false)
 
     private val initJob = manager.getLifecycleScope().launch {
         yield()
         val settings = loadSettings()
+
+        // Download the voice model on first use (kept out of the APK). No-op once present, and a
+        // no-op for models that aren't downloadable.
+        val primaryModel = settings.modelRunConfiguration.primaryModel
+        if (!primaryModel.exists(context)) {
+            downloadProgress.value = 0f
+            try {
+                primaryModel.ensureDownloaded(context) { p -> downloadProgress.value = p }
+            } catch (e: Exception) {
+                downloadFailed.value = true
+                return@launch
+            }
+            downloadProgress.value = null
+        }
 
         yield()
         val recognizerView = try {
@@ -198,6 +214,14 @@ private class VoiceInputActionWindow(
     }
 
     @Composable
+    private fun MoonshineDownloadProgress(progress: Float) {
+        Text(
+            "Downloading voice model… ${(progress * 100).toInt()}%",
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+
+    @Composable
     override fun windowName(): String {
         return stringResource(R.string.action_voice_input_title)
     }
@@ -218,6 +242,11 @@ private class VoiceInputActionWindow(
             }) {
             Box(modifier = Modifier.align(Alignment.Center)) {
                 when {
+                    downloadFailed.value -> Text(
+                        "Voice model download failed — check your connection and reopen voice input.",
+                        modifier = Modifier.padding(16.dp)
+                    )
+                    downloadProgress.value != null -> MoonshineDownloadProgress(downloadProgress.value!!)
                     modelException.value != null -> ModelDownloader(modelException.value!!)
                     recognizerView.value != null -> recognizerView.value!!.Content()
                 }
