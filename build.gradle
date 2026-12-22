@@ -170,7 +170,7 @@ android {
     useLibrary 'android.test.mock'
 
     defaultConfig {
-        minSdk 24
+        minSdk 26
         targetSdk 35
         versionName getVersionName()
         versionCode getVersionCode()

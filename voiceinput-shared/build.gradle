@@ -41,7 +41,7 @@ android {
     compileSdk 35
 
     defaultConfig {
-        minSdk 24
+        minSdk 26
         targetSdk 35
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -95,7 +95,7 @@ dependencies {
     implementation 'androidx.datastore:datastore-preferences:1.1.1'
 
     implementation(name:'vad-release', ext:'aar')
-    implementation(name:'sherpa-onnx', ext:'aar')
+    implementation 'ai.moonshine:moonshine-voice:0.1.6'
 
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1'
 }

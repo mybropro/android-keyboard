@@ -6,29 +6,32 @@ import org.futo.voiceinput.shared.types.ModelLoader
 import org.futo.voiceinput.shared.types.ModelMoonshineDownloadable
 import org.futo.voiceinput.shared.types.MoonshineFile
 
-// Moonshine (sherpa-onnx) is an OPT-IN alternative English voice model: ~2x faster than
-// whisper-tiny on device with equal-or-better accuracy, but uses a different engine (sherpa-onnx
-// instead of whisper.cpp). It is NOT the default — whisper tiny-en stays the default. The user
-// enables it via the USE_MOONSHINE_ENGLISH setting; ResourceHelper.tryFindingVoiceInputModelForLocale
-// then returns this loader for English, and the backend swaps automatically
-// (ModelLoader.loadRecognizer returns a MoonshineRecognizer). Downloaded on first use.
+// Moonshine v2 Medium Streaming (245M, ~6.65% Open ASR avg WER) via official moonshine-voice SDK.
+// Opt-in alternative English voice model enabled via USE_MOONSHINE_ENGLISH; downloaded on first use
+// (~269 MB total across 8 files, SHA-256 verified) into filesDir/moonshine-v2-medium-en/.
 private const val MOONSHINE_BASE_URL =
-    "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/main"
+    "https://huggingface.co/moonshine-ai/moonshine-voice-assets/resolve/main/model/medium-streaming-en/quantized_26_11_07"
 
 val MOONSHINE_ENGLISH_MODEL: ModelLoader = ModelMoonshineDownloadable(
     name = R.string.moonshine_en_name,
-    dirName = "moonshine-tiny-en-int8",
+    dirName = "moonshine-v2-medium-en",
     files = listOf(
-        MoonshineFile("preprocess.onnx", "$MOONSHINE_BASE_URL/preprocess.onnx",
-            "f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e"),
-        MoonshineFile("encode.int8.onnx", "$MOONSHINE_BASE_URL/encode.int8.onnx",
-            "8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb"),
-        MoonshineFile("uncached_decode.int8.onnx", "$MOONSHINE_BASE_URL/uncached_decode.int8.onnx",
-            "216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41"),
-        MoonshineFile("cached_decode.int8.onnx", "$MOONSHINE_BASE_URL/cached_decode.int8.onnx",
-            "2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6"),
-        MoonshineFile("tokens.txt", "$MOONSHINE_BASE_URL/tokens.txt",
-            "1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea"),
+        MoonshineFile("adapter.ort", "$MOONSHINE_BASE_URL/adapter.ort",
+            "cbc25da09b781d3c7e4519fe7e7869d47caa6659e73b7d6f3dcc00613a5947af"),
+        MoonshineFile("cross_kv.ort", "$MOONSHINE_BASE_URL/cross_kv.ort",
+            "5a93856515ee2ba577ab968f1238a55b84e6d4cc55b005f7d82d618d7b2db0fc"),
+        MoonshineFile("decoder_kv.ort", "$MOONSHINE_BASE_URL/decoder_kv.ort",
+            "83916c35fe11999ab1034cbc840602268b4f054282d4d7e0376ff2e55dcd4810"),
+        MoonshineFile("encoder.ort", "$MOONSHINE_BASE_URL/encoder.ort",
+            "7886fa918eb1178c71fb1dbf4f5c3446f540c41270c6779f131c5c2a4ea5fb93"),
+        MoonshineFile("frontend.model.ort", "$MOONSHINE_BASE_URL/frontend.model.ort",
+            "70d3b8de94e3b8e3b81b0fbb019e32a67d3eb40a174292e0db2e3536bdd833ba"),
+        MoonshineFile("frontend.weights.ort", "$MOONSHINE_BASE_URL/frontend.weights.ort",
+            "627934b415c8db6f275a14e59ff419436b27279e00bbc8ea30a274973dfc6dec"),
+        MoonshineFile("streaming_config.json", "$MOONSHINE_BASE_URL/streaming_config.json",
+            "28e83b7a28e91472692a035e0dae3116422ae43aeb2bef5ed822c44ce89b88af"),
+        MoonshineFile("tokenizer.bin", "$MOONSHINE_BASE_URL/tokenizer.bin",
+            "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"),
     )
 )
 

@@ -103,7 +103,7 @@ internal class ModelMoonshineDownloadable(
     }
 
     override fun loadRecognizer(context: Context): SpeechRecognizer {
-        return MoonshineRecognizer(modelDir(context).absolutePath, assetManager = null)
+        return MoonshineRecognizer(modelDir(context).absolutePath)
     }
 
     override fun key(context: Context): Any {

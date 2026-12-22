@@ -35,7 +35,7 @@
     <string name="initializing">Initializing…</string>
 
     <!-- Model name for the Moonshine english model (sherpa-onnx) -->
-    <string name="moonshine_en_name">English (Moonshine, faster)</string>
+    <string name="moonshine_en_name">English (Moonshine v2 Medium)</string>
     <!-- Model name for the tiny english model -->
     <string name="tiny_en_name">English-39 (default)</string>
     <!-- Model name for the base english model -->
